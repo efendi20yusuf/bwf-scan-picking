@@ -358,7 +358,6 @@ function bunyi(ok, dapat, f) {
   if (audio && audio.state !== 'running') audio.resume();
   if (ok) {
     tone(880, 0.12, 'sine', 0, 0.8); tone(1320, 0.25, 'sine', 0.12, 0.8);
-    ucap('Sesuai', 300);
     if (navigator.vibrate) navigator.vibrate(60);
     fl.innerHTML = ''; fl.className = 'ok';
     flashT = setTimeout(() => { fl.className = ''; }, 220);
