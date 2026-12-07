@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<title>BWF Scan Picking</title>
+<style>
+:root{--ok:#16a34a;--bad:#dc2626;--cur:#2563eb;--bg:#f3f4f6;--tx:#111827;--mut:#6b7280}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--tx);-webkit-tap-highlight-color:transparent}
+button{font:inherit;cursor:pointer}
+.hide{display:none!important}
+#pilih{max-width:480px;margin:0 auto;padding:28px 16px}
+h1{font-size:24px;margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 20px}
+.btn{display:block;width:100%;padding:18px;margin-bottom:12px;border:0;border-radius:12px;background:var(--tx);color:#fff;font-size:20px;font-weight:600}
+#kerja{display:flex;flex-direction:column;height:100vh;height:100dvh}
+.top{flex:none;background:var(--tx);color:#fff}
+.bar{display:flex;align-items:center;gap:10px;padding:8px 12px;font-size:14px}
+.bar b{font-size:16px}
+#sync{flex:1;color:#d1d5db;font-size:12px;text-align:right}
+.bar button{background:#374151;color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:14px}
+.cam{position:relative;height:28vh;background:#000;overflow:hidden}
+.cam video{width:100%;height:100%;object-fit:cover;display:block}
+.cam .frame{position:absolute;inset:12% 22%;border:3px solid rgba(255,255,255,.75);border-radius:12px}
+#camMsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;background:#000}
+#now{padding:8px 12px 10px;background:var(--cur)}
+#now .s{font-size:28px;font-weight:800;letter-spacing:.5px}
+#now .d{font-size:14px;opacity:.92}
+#manual{display:flex;gap:6px;padding:6px 12px 8px}
+#manual input{flex:1;min-width:0;padding:8px 10px;border-radius:8px;border:0;font-size:16px}
+#manual button{border:0;border-radius:8px;padding:0 14px;background:#374151;color:#fff}
+#list{flex:1;overflow-y:auto;padding:10px 10px 45vh;-webkit-overflow-scrolling:touch}
+.resi{background:#fff;border-radius:12px;margin-bottom:10px;overflow:hidden;border:2px solid transparent}
+.resi.aktif{border-color:var(--cur)}
+.resi.selesai{opacity:.5}
+.resi h2{margin:0;font-size:15px;padding:7px 12px;background:#e5e7eb;display:flex;justify-content:space-between}
+.it{display:flex;gap:10px;align-items:center;padding:9px 12px;border-top:1px solid #f3f4f6}
+.no{width:26px;height:26px;border-radius:50%;background:#e5e7eb;display:flex;align-items:center;justify-content:center;font-size:13px;flex:none}
+.it .i{flex:1;min-width:0}
+.sku{font-weight:700}
+.nm{font-size:14px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r{text-align:right}
+.rak{font-weight:700;font-size:14px;background:#fef3c7;padding:2px 8px;border-radius:6px}
+.q{font-size:14px;color:var(--mut)}
+.it.cur{background:#dbeafe}
+.it.cur .no{background:var(--cur);color:#fff}
+.it.done .no{background:var(--ok);color:#fff}
+.it.done .sku{text-decoration:line-through;color:var(--mut)}
+#selesai{padding:24px 8px;text-align:center}
+#flash{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;font-size:34px;font-weight:900;color:#fff;text-align:center;pointer-events:none;opacity:0;transition:opacity .12s}
+#flash small{font-size:18px;font-weight:600;margin-top:12px}
+#flash.ok{background:rgba(22,163,74,.45);opacity:1}
+#flash.bad{background:rgba(220,38,38,.93);opacity:1}
+.err{padding:12px;color:var(--bad)}
+</style>
+</head>
+<body>
+
+<div id="pilih">
+  <h1>Scan Picking</h1>
+  <p class="sub">Pilih petugas</p>
+  <div id="petugas">Memuat…</div>
+</div>
+
+<div id="kerja" class="hide">
+  <div class="top">
+    <div class="bar"><b id="nama"></b><span id="prog"></span><span id="sync"></span><button id="ganti" type="button">Ganti</button></div>
+    <div class="cam"><video id="vid" playsinline muted></video><div class="frame"></div><div id="camMsg" class="hide"></div></div>
+    <div id="now"></div>
+    <form id="manual"><input id="manualIn" placeholder="Ketik SKU / pakai scanner" autocomplete="off" autocapitalize="characters" aria-label="Input SKU manual"><button>OK</button></form>
+  </div>
+  <div id="list"></div>
+</div>
+
+<div id="flash" aria-live="assertive"></div>
+
+<script>
+// URL Web App Apps Script (/exec) tidak ditulis di sini karena repo publik.
+// Buka sekali: https://<halaman>/#api=<URL /exec>  -> disimpan di HP ini.
+const API_URL = (() => {
+  const m = location.hash.match(/api=([^&]+)/);
+  if (m) {
+    const u = decodeURIComponent(m[1]);
+    if (/^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/.test(u) || u === '/api') localStorage.setItem('bwf_api', u);
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  return localStorage.getItem('bwf_api') || '';
+})();
+
+const $ = id => document.getElementById(id);
+const QKEY = 'bwf_antrian';
+let petugas = '', flat = [], cur = -1;
+let stream = null, camTok = 0, detector = null, canvas = null, ctx = null, audio = null;
+let lastCode = '', lastSeen = 0;
+let queue = JSON.parse(localStorage.getItem(QKEY) || '[]');
+let syncErr = '';
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = s => String(s == null ? '' : s).trim().toUpperCase();
+
+async function api(params, body) {
+  const r = await fetch(body ? API_URL : API_URL + '?' + new URLSearchParams(params), body
+    // text/plain = "simple request", jadi tidak ada preflight CORS ke Apps Script
+    ? { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }
+    : undefined);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
+/* ---------- Pilih petugas ---------- */
+
+async function muatPetugas() {
+  if (!API_URL) { $('petugas').innerHTML = '<p class="err">Alamat server belum diatur. Buka halaman ini lewat link lengkap yang berisi <b>#api=…</b></p>'; return; }
+  $('petugas').textContent = 'Memuat…';
+  try {
+    const j = await api({ action: 'petugas' });
+    if (!j.ok) throw new Error(j.error);
+    $('petugas').innerHTML = j.data.map(n => `<button class="btn" data-n="${esc(n)}">${esc(n)}</button>`).join('');
+  } catch (e) {
+    $('petugas').innerHTML = `<p class="err">Gagal memuat: ${esc(e.message)}</p><button class="btn" onclick="muatPetugas()">Coba lagi</button>`;
+  }
+}
+
+$('petugas').onclick = e => { const b = e.target.closest('[data-n]'); if (b) mulai(b.dataset.n); };
+
+$('ganti').onclick = () => {
+  stopCam(); petugas = ''; flat = []; cur = -1;
+  $('kerja').classList.add('hide'); $('pilih').classList.remove('hide');
+};
+
+async function mulai(n) {
+  petugas = n;
+  unlockAudio();
+  $('pilih').classList.add('hide'); $('kerja').classList.remove('hide');
+  $('nama').textContent = n; $('prog').textContent = '';
+  startCam();
+  await muatTugas();
+}
+
+/* ---------- Daftar resi ---------- */
+
+async function muatTugas() {
+  $('list').innerHTML = '<p style="padding:12px">Memuat resi…</p>';
+  $('now').innerHTML = '';
+  try {
+    const j = await api({ action: 'tugas', petugas });
+    if (!j.ok) throw new Error(j.error);
+    render(j.data);
+  } catch (e) {
+    $('list').innerHTML = `<p class="err">Gagal memuat resi: ${esc(e.message)}</p><button class="btn" onclick="muatTugas()">Coba lagi</button>`;
+  }
+}
+
+function render(data) {
+  // Scan cocok yang belum terkirim ke server tetap dianggap selesai
+  const pend = new Set(queue.filter(q => q.cocok).map(q => q.resi + '#' + q.item));
+  flat = [];
+  $('list').innerHTML = data.map((r, ri) =>
+    `<div class="resi" id="r${ri}"><h2><span>${esc(r.resi)}</span><span>${r.items.length} item</span></h2>` +
+    r.items.map(it => {
+      const k = flat.length;
+      flat.push({ resi: r.resi, ri, no: it.no, sku: it.sku, nama: it.nama, rak: it.rak, qty: it.qty, done: it.done || pend.has(r.resi + '#' + it.no) });
+      return `<div class="it${flat[k].done ? ' done' : ''}" id="i${k}"><div class="no">${it.no}</div>` +
+        `<div class="i"><div class="sku">${esc(it.sku)}</div><div class="nm">${esc(it.nama)}</div></div>` +
+        `<div class="r"><div class="rak">${esc(it.rak)}</div><div class="q">x${it.qty}</div></div></div>`;
+    }).join('') + '</div>'
+  ).join('') +
+    `<div id="selesai" class="hide"><h2>${data.length ? 'Semua resi selesai ✅' : 'Tidak ada resi untuk ' + esc(petugas)}</h2>` +
+    '<button class="btn" onclick="muatTugas()">Muat ulang</button></div>';
+  cur = -1;
+  maju();
+}
+
+function maju() {
+  if (cur >= 0) $('i' + cur).classList.remove('cur');
+  cur = flat.findIndex(f => !f.done);
+  document.querySelectorAll('.resi').forEach((el, ri) => {
+    el.classList.toggle('selesai', flat.every(f => f.ri !== ri || f.done));
+    el.classList.toggle('aktif', cur >= 0 && flat[cur].ri === ri);
+  });
+  $('prog').textContent = flat.filter(f => f.done).length + '/' + flat.length;
+
+  if (cur < 0) {
+    $('now').style.background = 'var(--ok)';
+    $('now').innerHTML = '<div class="s">SELESAI</div><div class="d">Tidak ada item tersisa</div>';
+    $('selesai').classList.remove('hide');
+    stopCam();
+    return;
+  }
+  const f = flat[cur];
+  $('now').style.background = '';
+  $('now').innerHTML = `<div class="d">${esc(f.resi)} · item ${f.no} · Rak <b>${esc(f.rak)}</b> · x${f.qty}</div>` +
+    `<div class="s">${esc(f.sku)}</div><div class="d">${esc(f.nama)}</div>`;
+  const el = $('i' + cur);
+  el.classList.add('cur');
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
+/* ---------- Scan ---------- */
+
+function onScan(raw) {
+  const code = norm(raw).slice(0, 100);
+  if (!code || cur < 0) return;
+  const f = flat[cur];
+  const cocok = code === norm(f.sku);
+  kirim({ petugas, resi: f.resi, item: f.no, sku: code, cocok });
+  if (cocok) {
+    f.done = true;
+    $('i' + cur).classList.add('done');
+    bunyi(true);
+    maju();
+  } else {
+    bunyi(false, code, f);
+  }
+}
+
+// QR yang sama diproses lagi hanya setelah keluar dari kamera > 1 detik
+function terdeteksi(code) {
+  const now = Date.now();
+  if (code === lastCode && now - lastSeen < 1000) { lastSeen = now; return; }
+  lastCode = code; lastSeen = now;
+  onScan(code);
+}
+
+$('manual').onsubmit = e => {
+  e.preventDefault();
+  const v = $('manualIn').value;
+  $('manualIn').value = '';
+  onScan(v);
+};
+
+/* ---------- Kamera ---------- */
+
+function camPesan(t) { const m = $('camMsg'); m.textContent = t; m.classList.toggle('hide', !t); }
+
+function loadScript(src) {
+  return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('gagal memuat ' + src)); document.head.appendChild(s); });
+}
+
+async function startCam() {
+  if (stream) return;
+  const tok = ++camTok;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camPesan('Browser tidak mendukung kamera (butuh HTTPS). Pakai input manual.'); return; }
+  camPesan('Membuka kamera…');
+  let s;
+  try {
+    s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+  } catch (e) {
+    if (tok === camTok) camPesan('Kamera tidak bisa dibuka (' + e.name + '). Izinkan akses kamera di browser, lalu muat ulang halaman.');
+    return;
+  }
+  if (tok !== camTok) { s.getTracks().forEach(t => t.stop()); return; }
+  stream = s;
+  const v = $('vid');
+  v.srcObject = s;
+  await v.play().catch(() => {});
+
+  if (!detector && 'BarcodeDetector' in window) {
+    try { if ((await BarcodeDetector.getSupportedFormats()).includes('qr_code')) detector = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) {}
+  }
+  if (!detector && !window.jsQR) {
+    try { await loadScript('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js'); }
+    catch (e) { camPesan('Pemindai QR gagal dimuat. Cek internet, lalu muat ulang.'); return; }
+  }
+  if (tok !== camTok) return;
+  camPesan('');
+  loop(tok);
+}
+
+async function loop(tok) {
+  if (tok !== camTok) return;
+  const v = $('vid');
+  if (v.readyState >= 2 && v.videoWidth) {
+    try {
+      let code = null;
+      if (detector) {
+        const r = await detector.detect(v);
+        code = r.length ? r[0].rawValue : null;
+      } else {
+        const w = 640, h = Math.round(v.videoHeight * w / v.videoWidth);
+        if (!canvas) { canvas = document.createElement('canvas'); ctx = canvas.getContext('2d', { willReadFrequently: true }); }
+        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+        ctx.drawImage(v, 0, 0, w, h);
+        const r = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
+        code = r ? r.data : null;
+      }
+      if (code && tok === camTok) terdeteksi(code);
+    } catch (e) {}
+  }
+  setTimeout(() => loop(tok), 120);
+}
+
+function stopCam() {
+  camTok++;
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  $('vid').srcObject = null;
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !petugas || cur < 0) return;
+  const t = stream && stream.getVideoTracks()[0];
+  if (!t || t.readyState === 'ended') { stream = null; startCam(); }
+  else $('vid').play().catch(() => {});
+});
+
+/* ---------- Suara & notifikasi ---------- */
+
+function unlockAudio() {
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) {}
+  if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }
+}
+
+function tone(freq, dur, type, at) {
+  if (!audio) return;
+  const t = audio.currentTime + (at || 0), o = audio.createOscillator(), g = audio.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + dur);
+}
+
+let flashT = 0;
+function bunyi(ok, dapat, f) {
+  const fl = $('flash');
+  clearTimeout(flashT);
+  if (ok) {
+    tone(1250, 0.12, 'sine');
+    if (navigator.vibrate) navigator.vibrate(60);
+    fl.innerHTML = ''; fl.className = 'ok';
+    flashT = setTimeout(() => { fl.className = ''; }, 220);
+    return;
+  }
+  tone(220, 0.25, 'square'); tone(170, 0.35, 'square', 0.28);
+  if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
+  if ('speechSynthesis' in window) {
+    speechSynthesis.cancel();
+    setTimeout(() => { const u = new SpeechSynthesisUtterance('Item tidak sesuai'); u.lang = 'id-ID'; speechSynthesis.speak(u); }, 550);
+  }
+  fl.innerHTML = `ITEM TIDAK SESUAI<small>Discan: ${esc(dapat)}<br>Seharusnya: ${esc(f.sku)} (Rak ${esc(f.rak)})</small>`;
+  fl.className = 'bad';
+  flashT = setTimeout(() => { fl.className = ''; }, 1800);
+}
+
+/* ---------- Simpan ke Sheet (antrian, tahan sinyal putus) ---------- */
+
+function kirim(x) { queue.push(x); simpanQ(); flush(); }
+
+function simpanQ() {
+  localStorage.setItem(QKEY, JSON.stringify(queue));
+  $('sync').textContent = syncErr ? '⚠ ' + syncErr : queue.length ? '⏳ ' + queue.length + ' belum tersimpan' : '✓ tersimpan';
+}
+
+let flushing = false;
+async function flush() {
+  if (flushing) return;
+  flushing = true;
+  try {
+    while (queue.length) {
+      const q = queue[0];
+      let j;
+      try { j = await api(null, { action: 'scan', petugas: q.petugas, resi: q.resi, item: q.item, sku: q.sku }); }
+      catch (e) { syncErr = queue.length + ' belum tersimpan (offline?)'; simpanQ(); setTimeout(flush, 4000); return; }
+      // Ditolak server (mis. resi dipindah petugas): buang agar antrian tidak macet
+      syncErr = j.ok ? '' : 'Server: ' + j.error;
+      queue.shift();
+      simpanQ();
+    }
+  } finally { flushing = false; }
+}
+
+window.addEventListener('online', flush);
+simpanQ();
+flush();
+muatPetugas();
+</script>
+</body>
+</html>
