@@ -103,6 +103,8 @@ let syncErr = '';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const norm = s => String(s == null ? '' : s).trim().toUpperCase();
+// Cocok bila hasil scan = SKU atau = kode barcode asli dari Master_SKU
+const cocokKode = (code, f) => code === norm(f.sku) || (!!f.kode && code === norm(f.kode));
 
 async function api(params, body) {
   const r = await fetch(body ? API_URL : API_URL + '?' + new URLSearchParams(params), body
@@ -165,7 +167,7 @@ function render(data) {
     `<div class="resi" id="r${ri}"><h2><span>${esc(r.resi)}</span><span>${r.items.length} item</span></h2>` +
     r.items.map(it => {
       const k = flat.length;
-      flat.push({ resi: r.resi, ri, no: it.no, sku: it.sku, nama: it.nama, rak: it.rak, qty: it.qty, done: it.done || pend.has(r.resi + '#' + it.no) });
+      flat.push({ resi: r.resi, ri, no: it.no, sku: it.sku, kode: it.kode, nama: it.nama, rak: it.rak, qty: it.qty, done: it.done || pend.has(r.resi + '#' + it.no) });
       return `<div class="it${flat[k].done ? ' done' : ''}" id="i${k}"><div class="no">${it.no}</div>` +
         `<div class="i"><div class="sku">${esc(it.sku)}</div><div class="nm">${esc(it.nama)}</div></div>` +
         `<div class="r"><div class="rak">${esc(it.rak)}</div><div class="q">x${it.qty}</div></div></div>`;
@@ -210,7 +212,7 @@ function onScan(raw) {
   const code = norm(raw).slice(0, 100);
   if (!code || cur < 0) return;
   const f = flat[cur];
-  const cocok = code === norm(f.sku);
+  const cocok = cocokKode(code, f);
   kirim({ petugas, resi: f.resi, item: f.no, sku: code, cocok });
   if (cocok) {
     f.done = true;
@@ -304,9 +306,8 @@ async function loop(tok) {
       const r = await detector.detect(canvas);
       if (r.length && tok === camTok) {
         // Lebih dari satu barcode di bingkai: pakai yang cocok, kalau tidak ada pakai yang paling dekat garis merah
-        const exp = cur >= 0 ? norm(flat[cur].sku) : '';
         const jarak = b => Math.abs(b.boundingBox.y + b.boundingBox.height / 2 - h / 2);
-        const hit = r.find(b => norm(b.rawValue) === exp) || r.slice().sort((p, q) => jarak(p) - jarak(q))[0];
+        const hit = (cur >= 0 && r.find(b => cocokKode(norm(b.rawValue), flat[cur]))) || r.slice().sort((p, q) => jarak(p) - jarak(q))[0];
         terdeteksi(hit.rawValue);
       }
     } catch (e) {}
@@ -366,7 +367,7 @@ function bunyi(ok, dapat, f) {
   tone(220, 0.25, 'square'); tone(170, 0.35, 'square', 0.28);
   if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
   ucap('Item tidak sesuai', 550);
-  fl.innerHTML = `ITEM TIDAK SESUAI<small>Discan: ${esc(dapat)}<br>Seharusnya: ${esc(f.sku)} (Rak ${esc(f.rak)})</small>`;
+  fl.innerHTML = `ITEM TIDAK SESUAI<small>Discan: ${esc(dapat)}<br>Seharusnya: ${esc(f.sku)}${f.kode ? ' / ' + esc(f.kode) : ''} (Rak ${esc(f.rak)})</small>`;
   fl.className = 'bad';
   flashT = setTimeout(() => { fl.className = ''; }, 1800);
 }
